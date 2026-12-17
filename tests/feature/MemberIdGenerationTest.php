@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\MemberProfileModel;
-use App\Services\SponsorValidator;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Shield\Models\UserModel;
 use CodeIgniter\Test\CIUnitTestCase;
@@ -114,10 +113,12 @@ final class MemberIdGenerationTest extends CIUnitTestCase
         $this->assertNotSame($a['member_id'], $b['member_id']);
 
         // Sponsor / referral lookup resolves the sequential Member ID.
+        $a['user']->activate();
+        auth()->getProvider()->save($a['user']);
         $lookup = service('sponsorValidator')->validate('NGW981234');
-        $this->assertFalse($lookup['valid']);
-        $this->assertSame(SponsorValidator::REASON_INACTIVE, $lookup['reason']);
+        $this->assertTrue($lookup['valid']);
         $this->assertSame('NGW981234', (string) $lookup['profile']->member_id);
+        $this->assertSame('inactive', $lookup['profile']->account_status);
     }
 
     public function testSequentialGeneratesAreUniqueUnderRepeatedAllocation(): void

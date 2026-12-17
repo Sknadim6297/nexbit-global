@@ -113,7 +113,7 @@ final class RegistrationAuthTest extends CIUnitTestCase
         $this->assertNotSame($first, $second);
     }
 
-    public function testInactiveSponsorCannotSponsor(): void
+    public function testInactiveBusinessMemberCanSponsorAndNewMemberRemainsInactive(): void
     {
         $registration = service('registrationService');
         $inactive     = $registration->register([
@@ -125,10 +125,74 @@ final class RegistrationAuthTest extends CIUnitTestCase
             'password'    => 'Password123!',
         ]);
 
-        $result = service('sponsorValidator')->validate($inactive['member_id']);
+        $this->activateShieldUser($inactive['user']);
 
+        $result = service('sponsorValidator')->validate($inactive['member_id']);
+        $this->assertTrue($result['valid']);
+        $this->assertSame('Inactive Sponsor', $result['profile']->member_name);
+        $this->assertSame('inactive', $result['profile']->account_status);
+
+        $child = $registration->register([
+            'member_name' => 'Sponsored Member',
+            'sponsor_id'  => $inactive['member_id'],
+            'mobile'      => '1212121212',
+            'email'       => 'sponsored@example.com',
+            'usdt_wallet' => '0x1212121212121212121212121212121212121212',
+            'password'    => 'Password123!',
+        ]);
+        $this->assertSame('inactive', $child['profile']->account_status);
+        $this->assertSame(0, (int) $child['user']->active);
+        $this->assertSame((int) $inactive['user']->id, (int) db_connect()->table('sponsor_relationships')
+            ->where('member_user_id', (int) $child['user']->id)->get()->getRow('sponsor_user_id'));
+        $this->assertSame('inactive', model(MemberProfileModel::class)->findByMemberId($inactive['member_id'])->account_status);
+    }
+
+    public function testActiveBusinessMemberCanSponsor(): void
+    {
+        $registration = service('registrationService');
+        $active = $registration->register([
+            'member_name' => 'Active Sponsor',
+            'sponsor_id'  => 'ROOT0001',
+            'mobile'      => '1313131313',
+            'email'       => 'active-sponsor@example.com',
+            'usdt_wallet' => '0x1313131313131313131313131313131313131313',
+            'password'    => 'Password123!',
+        ]);
+        model(MemberProfileModel::class)->update((int) $active['profile']->id, ['account_status' => 'active']);
+        $this->activateShieldUser($active['user']);
+
+        $this->assertTrue(service('sponsorValidator')->validate($active['member_id'])['valid']);
+    }
+
+    public function testDisabledShieldAccountCannotSponsor(): void
+    {
+        $registration = service('registrationService');
+        $disabled = $registration->register([
+            'member_name' => 'Disabled Sponsor',
+            'sponsor_id'  => 'ROOT0001',
+            'mobile'      => '1414141414',
+            'email'       => 'disabled-sponsor@example.com',
+            'usdt_wallet' => '0x1414141414141414141414141414141414141414',
+            'password'    => 'Password123!',
+        ]);
+        model(MemberProfileModel::class)->update((int) $disabled['profile']->id, ['account_status' => 'active']);
+
+        $result = service('sponsorValidator')->validate($disabled['member_id']);
         $this->assertFalse($result['valid']);
         $this->assertSame(SponsorValidator::REASON_INACTIVE, $result['reason']);
+    }
+
+    public function testSelfSponsorshipIsStillRejected(): void
+    {
+        $result = service('sponsorValidator')->validate('ROOT0001', 'ROOT0001');
+        $this->assertFalse($result['valid']);
+        $this->assertSame(SponsorValidator::REASON_SELF, $result['reason']);
+    }
+
+    private function activateShieldUser(object $user): void
+    {
+        $user->activate();
+        auth()->getProvider()->save($user);
     }
 
     public function testDuplicateEmailIsRejected(): void

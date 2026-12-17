@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Entities\MemberProfile;
 use App\Models\MemberProfileModel;
+use CodeIgniter\Shield\Models\UserModel;
 use Config\Platform;
 
 class SponsorValidator
@@ -17,6 +18,7 @@ class SponsorValidator
 
     public function __construct(
         private readonly MemberProfileModel $profiles = new MemberProfileModel(),
+        private readonly UserModel $users = new UserModel(),
         private readonly ?Platform $config = null
     ) {
     }
@@ -58,6 +60,19 @@ class SponsorValidator
             ];
         }
 
+        // Business activation is intentionally not an eligibility condition. Shield
+        // account activation is: an unverified/disabled account must not gain
+        // registration privileges through the sponsor lookup or registration path.
+        $user = $this->users->findById((int) $profile->user_id);
+        if ($user === null || (int) $user->active !== 1 || ! $user->inGroup('member', 'admin')) {
+            return [
+                'valid'   => false,
+                'reason'  => self::REASON_INACTIVE,
+                'profile' => $profile,
+                'message' => 'Sponsor account is not eligible to sponsor registrations.',
+            ];
+        }
+
         $config = $this->config ?? config('Platform');
 
         // Root sponsor is always eligible regardless of other rules.
@@ -67,15 +82,6 @@ class SponsorValidator
                 'reason'  => self::REASON_OK,
                 'profile' => $profile,
                 'message' => 'Sponsor validated.',
-            ];
-        }
-
-        if ($profile->isInactive()) {
-            return [
-                'valid'   => false,
-                'reason'  => self::REASON_INACTIVE,
-                'profile' => $profile,
-                'message' => 'Inactive members cannot sponsor registrations.',
             ];
         }
 
